@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Any
 
@@ -36,6 +37,7 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=DOMAIN,
             config_entry=entry,
             update_interval=timedelta(minutes=_scan_interval_minutes(entry)),
+            always_update=True,
         )
         self._session = session
         self._last_unex: list[ExchangeRate] | None = None
@@ -75,23 +77,33 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 rada_error = str(err)
                 _LOGGER.warning("Rada fetch failed: %s", err)
 
-        async with asyncio.timeout(45):
-            await asyncio.gather(fetch_unex(), fetch_rada())
+        try:
+            async with asyncio.timeout(120):
+                await asyncio.gather(fetch_unex(), fetch_rada())
+        except TimeoutError as err:
+            raise UpdateFailed("Timed out fetching bank rates") from err
 
         if unex_error and rada_error and not unex_rates and not rada_rates:
             raise UpdateFailed(f"Unex: {unex_error}; Rada: {rada_error}")
 
+        unex_payload = [asdict(rate) for rate in (unex_rates or [])]
+        rada_payload = [asdict(rate) for rate in (rada_rates or [])]
+
+        _LOGGER.debug(
+            "Fetched rates: unex=%s rada=%s", len(unex_payload), len(rada_payload)
+        )
+
         return {
             "unex": {
-                "available": bool(unex_rates),
+                "available": bool(unex_payload),
                 "stale": unex_error is not None,
-                "rates": unex_rates or [],
+                "rates": unex_payload,
                 "error": unex_error,
             },
             "rada": {
-                "available": bool(rada_rates),
+                "available": bool(rada_payload),
                 "stale": rada_error is not None,
-                "rates": rada_rates or [],
+                "rates": rada_payload,
                 "error": rada_error,
             },
         }

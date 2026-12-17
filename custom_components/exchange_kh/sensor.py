@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -13,7 +14,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ExchangeKhCoordinator
-from .models import ExchangeRate
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +74,10 @@ DEVICE_IDENTIFIERS = {
 
 
 def _rate_lookup(
-    rates: list[ExchangeRate], channel: str, currency: str
-) -> ExchangeRate | None:
+    rates: list[dict[str, Any]], channel: str, currency: str
+) -> dict[str, Any] | None:
     for rate in rates:
-        if rate.channel == channel and rate.currency == currency:
+        if rate.get("channel") == channel and rate.get("currency") == currency:
             return rate
     return None
 
@@ -89,28 +89,25 @@ async def async_setup_entry(
 ) -> None:
     """Set up sensors from a config entry."""
     coordinator: ExchangeKhCoordinator = entry.runtime_data
-    async_add_entities(
+    entities = [
         ExchangeRateSensor(coordinator, spec) for spec in UNEX_SPECS + RADA_SPECS
-    )
+    ]
+    async_add_entities(entities)
 
 
 class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity):
     """Bank exchange rate sensor."""
 
     _attr_has_entity_name = True
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_available = False
+    _attr_native_unit_of_measurement = "UAH"
     _attr_suggested_display_precision = 2
-
     def __init__(self, coordinator: ExchangeKhCoordinator, spec: SensorSpec) -> None:
         """Initialize."""
         super().__init__(coordinator)
         self._spec = spec
         if spec.channel == "conv":
             self._attr_native_unit_of_measurement = None
-        elif spec.channel == "nbu":
-            self._attr_native_unit_of_measurement = "UAH"
-        else:
-            self._attr_native_unit_of_measurement = f"UAH/{spec.currency}"
         self._attr_unique_id = (
             f"{spec.bank}_{spec.channel}_{spec.currency}_{spec.side}".lower()
             .replace("/", "_")
@@ -122,14 +119,25 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             name=DEVICE_NAMES[spec.bank],
             manufacturer=DEVICE_NAMES[spec.bank],
         )
+        self._apply_coordinator_data()
+
+    async def async_added_to_hass(self) -> None:
+        """Register with coordinator and apply the latest data."""
+        await super().async_added_to_hass()
+        self._apply_coordinator_data()
 
     @callback
     def _handle_coordinator_update(self) -> None:
+        """Handle updated coordinator data."""
+        self._apply_coordinator_data()
+
+    @callback
+    def _apply_coordinator_data(self) -> None:
         data = self.coordinator.data or {}
         bank_data = data.get(self._spec.bank, {})
-        rates: list[ExchangeRate] = bank_data.get("rates", [])
+        rates: list[dict[str, Any]] = bank_data.get("rates") or []
         match = _rate_lookup(rates, self._spec.channel, self._spec.currency)
-        bank_has_data = bank_data.get("available", False)
+        bank_has_data = bool(bank_data.get("available"))
 
         if not bank_has_data or match is None:
             self._attr_available = False
@@ -139,32 +147,39 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             return
 
         if self._spec.side == "buy":
-            value = match.buy
-            counterpart = match.sell
+            value = match.get("buy")
+            counterpart = match.get("sell")
             counterpart_key = "sell"
         elif self._spec.side == "sell":
-            value = match.sell
-            counterpart = match.buy
+            value = match.get("sell")
+            counterpart = match.get("buy")
             counterpart_key = "buy"
         else:
-            value = match.buy
+            value = match.get("buy")
             counterpart = None
             counterpart_key = None
 
-        self._attr_available = value is not None
-        self._attr_native_value = value
-        attrs: dict[str, str | float] = {
-            "currency": match.currency,
-            "channel": match.channel,
-            "source": match.source,
+        if value is None:
+            self._attr_available = False
+            self._attr_native_value = None
+            self._attr_extra_state_attributes = {}
+            self.async_write_ha_state()
+            return
+
+        self._attr_available = True
+        self._attr_native_value = float(value)
+        attrs: dict[str, Any] = {
+            "currency": match.get("currency"),
+            "channel": match.get("channel"),
+            "source": match.get("source"),
         }
-        if match.rate_date:
-            attrs["rate_date"] = match.rate_date
-        if match.trend:
-            attrs["trend"] = match.trend
+        if match.get("rate_date"):
+            attrs["rate_date"] = match["rate_date"]
+        if match.get("trend"):
+            attrs["trend"] = match["trend"]
         if bank_data.get("stale"):
             attrs["stale"] = True
         if counterpart is not None and counterpart_key:
-            attrs[counterpart_key] = counterpart
+            attrs[counterpart_key] = float(counterpart)
         self._attr_extra_state_attributes = attrs
         self.async_write_ha_state()
