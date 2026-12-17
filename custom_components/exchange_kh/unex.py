@@ -8,7 +8,7 @@ from typing import Any
 
 from typing import TYPE_CHECKING
 
-from .const import KHARKIV_CITY_NAME, UNEX_RATES_URL, USER_AGENT
+from .const import DEFAULT_REQUEST_HEADERS, KHARKIV_CITY_NAME, UNEX_RATES_URL
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -147,8 +147,9 @@ def parse_unex_html(html: str) -> list[ExchangeRate]:
 
 async def async_fetch_unex_rates(session: "ClientSession") -> list[ExchangeRate]:
     """Download and parse Unex exchange rates."""
-    headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
-    async with session.get(UNEX_RATES_URL, headers=headers, timeout=30) as response:
+    async with session.get(
+        UNEX_RATES_URL, headers=DEFAULT_REQUEST_HEADERS, timeout=30
+    ) as response:
         response.raise_for_status()
         html = await response.text()
     rates = parse_unex_html(html)

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -98,14 +97,20 @@ async def async_setup_entry(
 class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity):
     """Bank exchange rate sensor."""
 
-    _attr_device_class = SensorDeviceClass.MONETARY
-    _attr_native_unit_of_measurement = "UAH"
     _attr_has_entity_name = True
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
 
     def __init__(self, coordinator: ExchangeKhCoordinator, spec: SensorSpec) -> None:
         """Initialize."""
         super().__init__(coordinator)
         self._spec = spec
+        if spec.channel == "conv":
+            self._attr_native_unit_of_measurement = None
+        elif spec.channel == "nbu":
+            self._attr_native_unit_of_measurement = "UAH"
+        else:
+            self._attr_native_unit_of_measurement = f"UAH/{spec.currency}"
         self._attr_unique_id = (
             f"{spec.bank}_{spec.channel}_{spec.currency}_{spec.side}".lower()
             .replace("/", "_")
@@ -120,12 +125,13 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        bank_data = self.coordinator.data.get(self._spec.bank, {})
-        available = bank_data.get("available", False)
+        data = self.coordinator.data or {}
+        bank_data = data.get(self._spec.bank, {})
         rates: list[ExchangeRate] = bank_data.get("rates", [])
         match = _rate_lookup(rates, self._spec.channel, self._spec.currency)
+        bank_has_data = bank_data.get("available", False)
 
-        if not available or match is None:
+        if not bank_has_data or match is None:
             self._attr_available = False
             self._attr_native_value = None
             self._attr_extra_state_attributes = {}
@@ -156,11 +162,9 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             attrs["rate_date"] = match.rate_date
         if match.trend:
             attrs["trend"] = match.trend
+        if bank_data.get("stale"):
+            attrs["stale"] = True
         if counterpart is not None and counterpart_key:
             attrs[counterpart_key] = counterpart
         self._attr_extra_state_attributes = attrs
         self.async_write_ha_state()
-
-    @property
-    def native_value(self) -> StateType:
-        return self._attr_native_value

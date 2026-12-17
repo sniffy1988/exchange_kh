@@ -83,12 +83,14 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return {
             "unex": {
-                "available": unex_rates is not None and unex_error is None,
+                "available": bool(unex_rates),
+                "stale": unex_error is not None,
                 "rates": unex_rates or [],
                 "error": unex_error,
             },
             "rada": {
-                "available": rada_rates is not None and rada_error is None,
+                "available": bool(rada_rates),
+                "stale": rada_error is not None,
                 "rates": rada_rates or [],
                 "error": rada_error,
             },

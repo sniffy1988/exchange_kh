@@ -8,7 +8,7 @@ from html import unescape
 
 from typing import TYPE_CHECKING
 
-from .const import RADABANK_ENDPOINTS, USER_AGENT
+from .const import DEFAULT_REQUEST_HEADERS, RADABANK_ENDPOINTS
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -100,9 +100,9 @@ def parse_rada_html(channel: str, html: str) -> list[ExchangeRate]:
 async def async_fetch_rada_rates(session: "ClientSession") -> list[ExchangeRate]:
     """Download and parse all Rada fiat rate tables."""
     headers = {
-        "User-Agent": USER_AGENT,
-        "Accept": "text/html",
+        **DEFAULT_REQUEST_HEADERS,
         "X-Requested-With": "XMLHttpRequest",
+        "Referer": "https://www.radabank.com.ua/",
     }
     rates: list[ExchangeRate] = []
     for channel in RADABANK_ENDPOINTS:
