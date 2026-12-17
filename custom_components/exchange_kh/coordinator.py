@@ -1,0 +1,95 @@
+"""Data update coordinator."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+from typing import Any
+
+from aiohttp import ClientSession
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .models import ExchangeRate
+from .rada import async_fetch_rada_rates
+from .unex import async_fetch_unex_rates
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _scan_interval_minutes(entry: ConfigEntry) -> int:
+    return int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+
+
+class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Fetch Unex and Rada bank rates."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, session: ClientSession
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=DOMAIN,
+            config_entry=entry,
+            update_interval=timedelta(minutes=_scan_interval_minutes(entry)),
+        )
+        self._session = session
+        self._last_unex: list[ExchangeRate] | None = None
+        self._last_rada: list[ExchangeRate] | None = None
+
+    def update_scan_interval(self, entry: ConfigEntry) -> None:
+        """Apply a new polling interval from config entry options."""
+        self.update_interval = timedelta(minutes=_scan_interval_minutes(entry))
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        unex_error: str | None = None
+        rada_error: str | None = None
+        unex_rates = self._last_unex
+        rada_rates = self._last_rada
+
+        async def fetch_unex() -> list[ExchangeRate]:
+            nonlocal unex_rates, unex_error
+            try:
+                unex_rates = await async_fetch_unex_rates(self._session)
+                self._last_unex = unex_rates
+                unex_error = None
+            except (TimeoutError, asyncio.CancelledError):
+                raise
+            except Exception as err:  # noqa: BLE001 — keep last good bank data
+                unex_error = str(err)
+                _LOGGER.warning("Unex fetch failed: %s", err)
+
+        async def fetch_rada() -> list[ExchangeRate]:
+            nonlocal rada_rates, rada_error
+            try:
+                rada_rates = await async_fetch_rada_rates(self._session)
+                self._last_rada = rada_rates
+                rada_error = None
+            except (TimeoutError, asyncio.CancelledError):
+                raise
+            except Exception as err:  # noqa: BLE001
+                rada_error = str(err)
+                _LOGGER.warning("Rada fetch failed: %s", err)
+
+        async with asyncio.timeout(45):
+            await asyncio.gather(fetch_unex(), fetch_rada())
+
+        if unex_error and rada_error and not unex_rates and not rada_rates:
+            raise UpdateFailed(f"Unex: {unex_error}; Rada: {rada_error}")
+
+        return {
+            "unex": {
+                "available": unex_rates is not None and unex_error is None,
+                "rates": unex_rates or [],
+                "error": unex_error,
+            },
+            "rada": {
+                "available": rada_rates is not None and rada_error is None,
+                "rates": rada_rates or [],
+                "error": rada_error,
+            },
+        }

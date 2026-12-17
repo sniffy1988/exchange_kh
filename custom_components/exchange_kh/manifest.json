@@ -1,0 +1,12 @@
+{
+  "domain": "exchange_kh",
+  "name": "Kharkiv Exchange Rates",
+  "codeowners": ["@sniffy1988"],
+  "config_flow": true,
+  "documentation": "https://github.com/sniffy1988/exchange_kh",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/sniffy1988/exchange_kh/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}
