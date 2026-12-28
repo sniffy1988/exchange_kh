@@ -7,7 +7,7 @@ import logging
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceResponse
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 from .coordinator import ExchangeKhCoordinator
@@ -47,7 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             notification_id=f"{DOMAIN}_unex_403",
         )
 
-    async def _async_refresh(_: ServiceResponse) -> None:
+    async def _async_refresh(_call: ServiceCall) -> None:
         await coordinator.async_request_refresh()
 
     entry.async_on_unload(
