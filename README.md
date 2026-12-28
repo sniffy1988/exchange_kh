@@ -29,6 +29,10 @@ Two devices are created:
 
 Rada rates are labeled for the bank’s head office (Dnipro). Branch rates may differ; the site does not publish a separate Kharkiv table.
 
+**Unex Bank:** the public website is behind Cloudflare. Home Assistant often gets HTTP **403**, so Unex sensors may stay unavailable even when Rada works. Diagnostics under the integration will show `unex.error` with `403 Forbidden` in that case. There is no server-side workaround without bypassing Cloudflare.
+
+To force an update: **Developer Tools → Actions** → `exchange_kh.refresh`.
+
 ## Configuration
 
 No API keys are required. After setup, open **Configure** on the integration to change how often rates are fetched (default **60 minutes**).

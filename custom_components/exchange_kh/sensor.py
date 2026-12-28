@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -100,14 +100,13 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
 
     _attr_has_entity_name = True
     _attr_available = False
-    _attr_native_unit_of_measurement = "UAH"
+    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
+
     def __init__(self, coordinator: ExchangeKhCoordinator, spec: SensorSpec) -> None:
         """Initialize."""
         super().__init__(coordinator)
         self._spec = spec
-        if spec.channel == "conv":
-            self._attr_native_unit_of_measurement = None
         self._attr_unique_id = (
             f"{spec.bank}_{spec.channel}_{spec.currency}_{spec.side}".lower()
             .replace("/", "_")
@@ -119,7 +118,6 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             name=DEVICE_NAMES[spec.bank],
             manufacturer=DEVICE_NAMES[spec.bank],
         )
-        self._apply_coordinator_data()
 
     async def async_added_to_hass(self) -> None:
         """Register with coordinator and apply the latest data."""
@@ -143,7 +141,7 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             self._attr_available = False
             self._attr_native_value = None
             self._attr_extra_state_attributes = {}
-            self.async_write_ha_state()
+            self._write_state_if_ready()
             return
 
         if self._spec.side == "buy":
@@ -163,7 +161,7 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             self._attr_available = False
             self._attr_native_value = None
             self._attr_extra_state_attributes = {}
-            self.async_write_ha_state()
+            self._write_state_if_ready()
             return
 
         self._attr_available = True
@@ -172,6 +170,7 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             "currency": match.get("currency"),
             "channel": match.get("channel"),
             "source": match.get("source"),
+            "unit": f"UAH/{match.get('currency')}",
         }
         if match.get("rate_date"):
             attrs["rate_date"] = match["rate_date"]
@@ -182,4 +181,10 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
         if counterpart is not None and counterpart_key:
             attrs[counterpart_key] = float(counterpart)
         self._attr_extra_state_attributes = attrs
-        self.async_write_ha_state()
+        self._write_state_if_ready()
+
+    @callback
+    def _write_state_if_ready(self) -> None:
+        """Write state only after the entity is registered with Home Assistant."""
+        if self.hass is not None:
+            self.async_write_ha_state()
