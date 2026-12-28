@@ -13,7 +13,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import (
+    CONF_FLARESOLVERR_URL,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+)
 from .models import ExchangeRate
 from .rada import async_fetch_rada_rates
 from .unex import async_fetch_unex_rates
@@ -23,6 +28,11 @@ _LOGGER = logging.getLogger(__name__)
 
 def _scan_interval_minutes(entry: ConfigEntry) -> int:
     return int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+
+
+def _flaresolverr_url(entry: ConfigEntry) -> str | None:
+    raw = str(entry.options.get(CONF_FLARESOLVERR_URL, "") or "").strip()
+    return raw or None
 
 
 class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -56,7 +66,9 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async def fetch_unex() -> list[ExchangeRate]:
             nonlocal unex_rates, unex_error
             try:
-                unex_rates = await async_fetch_unex_rates(self._session)
+                unex_rates = await async_fetch_unex_rates(
+                    self._session, _flaresolverr_url(self.config_entry)
+                )
                 self._last_unex = unex_rates
                 unex_error = None
             except (TimeoutError, asyncio.CancelledError):
@@ -77,8 +89,9 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 rada_error = str(err)
                 _LOGGER.warning("Rada fetch failed: %s", err)
 
+        poll_timeout = 200 if _flaresolverr_url(self.config_entry) else 120
         try:
-            async with asyncio.timeout(120):
+            async with asyncio.timeout(poll_timeout):
                 await asyncio.gather(fetch_unex(), fetch_rada())
         except TimeoutError as err:
             raise UpdateFailed("Timed out fetching bank rates") from err

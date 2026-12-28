@@ -9,7 +9,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import (
+    CONF_FLARESOLVERR_URL,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+)
 from .coordinator import ExchangeKhCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -19,11 +24,13 @@ PLATFORMS = [Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from config entry."""
-    if CONF_SCAN_INTERVAL not in entry.options:
-        hass.config_entries.async_update_entry(
-            entry,
-            options={**entry.options, CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL},
-        )
+    options = {**entry.options}
+    if CONF_SCAN_INTERVAL not in options:
+        options[CONF_SCAN_INTERVAL] = DEFAULT_SCAN_INTERVAL
+    if CONF_FLARESOLVERR_URL not in options:
+        options[CONF_FLARESOLVERR_URL] = ""
+    if options != entry.options:
+        hass.config_entries.async_update_entry(entry, options=options)
 
     session = async_get_clientsession(hass)
     coordinator = ExchangeKhCoordinator(hass, entry, session)
@@ -35,13 +42,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.info("Loaded %s Unex rates and %s Rada rates", unex_count, rada_count)
 
     unex_error = str(data.get("unex", {}).get("error") or "")
-    if unex_count == 0 and "403" in unex_error:
+    fs_url = (entry.options.get(CONF_FLARESOLVERR_URL) or "").strip()
+    if unex_count > 0:
+        persistent_notification.async_dismiss(hass, f"{DOMAIN}_unex_403")
+    elif not fs_url and "403" in unex_error:
         persistent_notification.async_create(
             hass,
             (
-                "Unex Bank returns HTTP 403 (Cloudflare bot protection) from Home "
-                "Assistant, so Unex sensors cannot be updated. Rada Bank rates are "
-                "still loaded normally."
+                "Unex Bank is blocked by Cloudflare (HTTP 403). Add your FlareSolverr "
+                "URL in integration options, for example http://10.10.20.22:8191"
             ),
             title="Kharkiv Exchange Rates — Unex blocked",
             notification_id=f"{DOMAIN}_unex_403",

@@ -28,4 +28,9 @@ async def async_get_config_entry_diagnostics(
             "sample": rates[:3],
         }
 
-    return {"unex": _summary("unex"), "rada": _summary("rada")}
+    fs = (entry.options.get("flaresolverr_url") or "").strip()
+    return {
+        "flaresolverr_url_configured": bool(fs),
+        "unex": _summary("unex"),
+        "rada": _summary("rada"),
+    }

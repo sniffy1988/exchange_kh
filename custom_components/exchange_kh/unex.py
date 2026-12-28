@@ -9,6 +9,7 @@ from typing import Any
 from typing import TYPE_CHECKING
 
 from .const import DEFAULT_REQUEST_HEADERS, KHARKIV_CITY_NAME, UNEX_RATES_URL
+from .flaresolverr import async_fetch_html as async_flaresolverr_fetch_html
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -145,13 +146,22 @@ def parse_unex_html(html: str) -> list[ExchangeRate]:
     return rates
 
 
-async def async_fetch_unex_rates(session: "ClientSession") -> list[ExchangeRate]:
+async def async_fetch_unex_rates(
+    session: "ClientSession", flaresolverr_url: str | None = None
+) -> list[ExchangeRate]:
     """Download and parse Unex exchange rates."""
-    async with session.get(
-        UNEX_RATES_URL, headers=DEFAULT_REQUEST_HEADERS, timeout=30
-    ) as response:
-        response.raise_for_status()
-        html = await response.text()
+    html: str
+    if flaresolverr_url:
+        _LOGGER.debug("Fetching Unex via FlareSolverr at %s", flaresolverr_url)
+        html = await async_flaresolverr_fetch_html(
+            session, flaresolverr_url, UNEX_RATES_URL
+        )
+    else:
+        async with session.get(
+            UNEX_RATES_URL, headers=DEFAULT_REQUEST_HEADERS, timeout=30
+        ) as response:
+            response.raise_for_status()
+            html = await response.text()
     rates = parse_unex_html(html)
     if not rates:
         raise ValueError("No Unex rates parsed from page")

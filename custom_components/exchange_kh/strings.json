@@ -13,9 +13,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Update interval",
+        "title": "Exchange rates options",
         "data": {
-          "scan_interval": "Minutes between rate updates"
+          "scan_interval": "Minutes between rate updates",
+          "flaresolverr_url": "FlareSolverr API URL (for Unex Bank via Cloudflare), e.g. http://10.10.20.22:8191"
         }
       }
     }

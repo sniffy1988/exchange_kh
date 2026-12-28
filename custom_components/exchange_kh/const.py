@@ -16,7 +16,11 @@ RADABANK_ENDPOINTS = {
 KHARKIV_CITY_NAME = "Харків"
 
 CONF_SCAN_INTERVAL = "scan_interval"
+CONF_FLARESOLVERR_URL = "flaresolverr_url"
 DEFAULT_SCAN_INTERVAL = 60
+
+# Example for Docker FlareSolverr on the LAN (set in integration options).
+FLARESOLVERR_URL_EXAMPLE = "http://10.10.20.22:8191"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
