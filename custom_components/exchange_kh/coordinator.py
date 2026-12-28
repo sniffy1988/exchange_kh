@@ -63,38 +63,43 @@ class ExchangeKhCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         unex_rates = self._last_unex
         rada_rates = self._last_rada
 
-        async def fetch_unex() -> list[ExchangeRate]:
+        unex_timeout = 180 if _flaresolverr_url(self.config_entry) else 45
+
+        async def fetch_unex() -> None:
             nonlocal unex_rates, unex_error
             try:
-                unex_rates = await async_fetch_unex_rates(
-                    self._session, _flaresolverr_url(self.config_entry)
-                )
+                async with asyncio.timeout(unex_timeout):
+                    unex_rates = await async_fetch_unex_rates(
+                        self._session, _flaresolverr_url(self.config_entry)
+                    )
                 self._last_unex = unex_rates
                 unex_error = None
-            except (TimeoutError, asyncio.CancelledError):
+            except TimeoutError:
+                unex_error = "timeout"
+                _LOGGER.warning("Unex fetch timed out after %ss", unex_timeout)
+            except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001 — keep last good bank data
                 unex_error = str(err)
                 _LOGGER.warning("Unex fetch failed: %s", err)
 
-        async def fetch_rada() -> list[ExchangeRate]:
+        async def fetch_rada() -> None:
             nonlocal rada_rates, rada_error
             try:
-                rada_rates = await async_fetch_rada_rates(self._session)
+                async with asyncio.timeout(60):
+                    rada_rates = await async_fetch_rada_rates(self._session)
                 self._last_rada = rada_rates
                 rada_error = None
-            except (TimeoutError, asyncio.CancelledError):
+            except TimeoutError:
+                rada_error = "timeout"
+                _LOGGER.warning("Rada fetch timed out")
+            except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
                 rada_error = str(err)
                 _LOGGER.warning("Rada fetch failed: %s", err)
 
-        poll_timeout = 200 if _flaresolverr_url(self.config_entry) else 120
-        try:
-            async with asyncio.timeout(poll_timeout):
-                await asyncio.gather(fetch_unex(), fetch_rada())
-        except TimeoutError as err:
-            raise UpdateFailed("Timed out fetching bank rates") from err
+        await asyncio.gather(fetch_unex(), fetch_rada())
 
         if unex_error and rada_error and not unex_rates and not rada_rates:
             raise UpdateFailed(f"Unex: {unex_error}; Rada: {rada_error}")

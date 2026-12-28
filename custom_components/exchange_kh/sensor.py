@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -100,8 +100,6 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
 
     _attr_has_entity_name = True
     _attr_available = False
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 2
 
     def __init__(self, coordinator: ExchangeKhCoordinator, spec: SensorSpec) -> None:
         """Initialize."""
@@ -118,6 +116,11 @@ class ExchangeRateSensor(CoordinatorEntity[ExchangeKhCoordinator], SensorEntity)
             name=DEVICE_NAMES[spec.bank],
             manufacturer=DEVICE_NAMES[spec.bank],
         )
+
+    @property
+    def available(self) -> bool:
+        """Per-sensor availability (not tied to the other bank's fetch)."""
+        return bool(self._attr_available)
 
     async def async_added_to_hass(self) -> None:
         """Register with coordinator and apply the latest data."""
